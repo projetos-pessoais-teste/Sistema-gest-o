@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f6b63"><title>Oficina ML</title><link rel="manifest" href="manifest.json">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef1ee;--card:#fff;--ink:#1d2b2a;--mut:#6b7a78;--pri:#0f6b63;--warn:#e8b400;--bad:#c8372d;--line:#d9e0dd}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 'Bricolage Grotesque',system-ui,sans-serif;padding-bottom:70px}
+header{background:var(--pri);color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center}
+header b{font-size:19px;font-weight:800}main{max-width:900px;margin:0 auto;padding:14px}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:flex;z-index:5}
+nav button{flex:1;border:0;background:none;padding:11px 2px;font:inherit;font-size:12px;color:var(--mut)}
+nav button.on{color:var(--pri);font-weight:800;box-shadow:inset 0 3px var(--pri)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+.urg{border-left:6px solid var(--bad)}.aten{border-left:6px solid var(--warn)}
+h2{font-size:17px;margin:18px 0 8px}h3{margin:0 0 4px;font-size:15px}
+.num{font-size:34px;font-weight:800;line-height:1}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.mut{color:var(--mut);font-size:13px}
+input,select,textarea,button.b{font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px;background:#fff;max-width:100%}
+textarea{width:100%;min-height:70px}button.b{background:var(--pri);color:#fff;border:0;cursor:pointer}
+button.g{background:#fff;color:var(--ink);border:1px solid var(--line)}button.r{background:var(--bad)}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.tag{display:inline-block;border-radius:20px;padding:1px 9px;font-size:12px;background:#e3efed;color:var(--pri)}
+.tag.bad{background:#f8dcd9;color:var(--bad)}.tag.w{background:#fbefc2;color:#7a5d00}
+.passo{border-left:3px solid var(--pri);padding-left:10px;margin:10px 0}
+.passo img{height:90px;border-radius:6px;margin:4px 4px 0 0}
+table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left;font-size:14px}
+</style></head><body>
+<header><b>🖨️ Oficina ML</b><span id="st" class="mut" style="color:#cfe"></span></header>
+<main id="app"></main>
+<nav id="nav"></nav>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+/* ============ 1) COLE AQUI A CONFIG DO FIREBASE (Passo 2 do guia) ============
+   Deixe null para testar o visual em "modo demonstração" (dados só neste aparelho). */
+const FIREBASE_CONFIG = null;
+/* Exemplo: {apiKey:"...",authDomain:"...",projectId:"...",appId:"..."} */
+
+let db=null, S={estoque:{produtos:[],materiais:[],historico:[],processados:[]},ml:{},lembretes:[]}, aba='painel';
+const $=s=>document.querySelector(s), uid=()=>Math.random().toString(36).slice(2,9);
+const h=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const R=n=>(+n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const fmt=d=>{d=new Date(d);return d.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'})+' às '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})};
+const ABAS=[['painel','🔔 Painel'],['entregas','📦 Entregas'],['estoque','🛒 Estoque'],['materiais','🧵 Materiais'],['lembretes','📝 Passos']];
+
+/* ---------- Armazenamento: Firebase (nuvem, privado) ou localStorage (demo) ---------- */
+function saveEstoque(){db?db.collection('dados').doc('estoque').set(S.estoque):localStorage.setItem('estoque',JSON.stringify(S.estoque));render()}
+function saveLemb(l){db?db.collection('lembretes').doc(l.id).set(l):localStorage.setItem('lembretes',JSON.stringify(S.lembretes));render()}
+function delLemb(id){if(!confirm('Excluir esta lista de passos?'))return;
+  if(db)db.collection('lembretes').doc(id).delete();else{S.lembretes=S.lembretes.filter(x=>x.id!=id);localStorage.setItem('lembretes',JSON.stringify(S.lembretes));render()}}
+
+function start(){
+  if(!FIREBASE_CONFIG){ // MODO DEMO
+    $('#st').textContent='modo demonstração';
+    S.estoque=JSON.parse(localStorage.getItem('estoque')||'null')||{
+      materiais:[{id:'m1',nome:'Filamento PLA preto (Marca X)',un:'g',qtd:2400,custo:0.09,min:300,modo:'peca'},
+        {id:'m2',nome:'Caixa de papelão P',un:'un',qtd:40,custo:1.8,min:10,modo:'caixa',cx:1},
+        {id:'m3',nome:'Fita adesiva',un:'m',qtd:120,custo:0.05,min:20,modo:'caixa',cx:1.5},
+        {id:'m4',nome:'Papel térmico (etiqueta)',un:'un',qtd:200,custo:0.12,min:30,modo:'caixa',cx:1},
+        {id:'m5',nome:'Tag NFC',un:'un',qtd:60,custo:1.2,min:10,modo:'peca'},
+        {id:'m6',nome:'Isqueiro',un:'un',qtd:8,custo:6,min:2,modo:'peca'}],
+      produtos:[{id:'p1',nome:'Chaveiro NFC',mlId:'MLB123456789',qtd:5,preco:29.9,receita:{m1:35,m5:1}}],
+      historico:[],processados:[]};
+    S.lembretes=JSON.parse(localStorage.getItem('lembretes')||'null')||[{id:'l1',titulo:'Fabricação do chaveiro',passos:[{t:'Fatiar o modelo e conferir o filamento.',imgs:[]},{t:'Imprimir, remover suportes e lixar.',imgs:[]}]}];
+    S.ml={atualizado:new Date().toISOString(),
+      mensagens:[{id:'1',cliente:'JOAO_77',item:'Chaveiro NFC',desde:new Date(Date.now()-42*60000).toISOString()}],
+      entregas:[{pedido:'2000001',cliente:'MARIA_S',item:'Chaveiro NFC',qtd:1,limite:new Date(Date.now()+4*3600000).toISOString(),unidade:'Coleta / Agência Centro'}],
+      cancelados:[{pedido:'2000002',item:'Chaveiro NFC',motivo:'Comprador desistiu',data:new Date().toISOString()}],
+      devolucoes:[],pedidos:[{id:'2000001',itemId:'MLB123456789',titulo:'Chaveiro NFC',qtd:1}]};
+    return render();
+  }
+  firebase.initializeApp(FIREBASE_CONFIG);
+  const auth=firebase.auth();
+  auth.onAuthStateChanged(u=>{
+    if(!u){$('#app').innerHTML='<div class="card"><h3>Acesso restrito</h3><p>Entre com uma conta Google autorizada.</p><button class="b" onclick="firebase.auth().signInWithPopup(new firebase.auth.GoogleAuthProvider())">Entrar com Google</button></div>';return}
+    db=firebase.firestore();$('#st').textContent=u.email;
+    const err=()=>$('#app').innerHTML='<div class="card urg"><h3>Sem permissão</h3>Seu e-mail não está na lista de autorizados (veja firestore.rules).</div>';
+    db.collection('dados').doc('estoque').onSnapshot(d=>{if(d.exists)S.estoque=Object.assign({produtos:[],materiais:[],historico:[],processados:[]},d.data());render()},err);
+    db.collection('dados').doc('ml').onSnapshot(d=>{S.ml=d.data()||{};render();alarmar()},err);
+    db.collection('lembretes').onSnapshot(q=>{S.lembretes=q.docs.map(x=>x.data());render()},err);
+  });
+}
+
+/* ---------- Alarme: só funciona com o app aberto. Para celular bloqueado use o ntfy (guia). ---------- */
+function alarmar(){
+  const urg=(S.ml.mensagens||[]).filter(m=>(Date.now()-new Date(m.desde))/60000>=40);
+  if(!urg.length)return;
+  try{navigator.vibrate&&navigator.vibrate([600,200,600,200,600]);
+    const c=new AudioContext(),o=c.createOscillator();o.connect(c.destination);o.frequency.value=880;o.start();setTimeout(()=>o.stop(),900)}catch(e){}
+}
+
+/* ---------- Telas ---------- */
+const minRest=m=>Math.round(60-(Date.now()-new Date(m.desde))/60000);
+function painel(){
+  const e=S.estoque,m=S.ml.mensagens||[],ent=(S.ml.entregas||[]).slice().sort((a,b)=>new Date(a.limite)-new Date(b.limite));
+  const baixo=e.produtos.filter(p=>p.qtd<=1), mbaixo=e.materiais.filter(x=>x.qtd<=x.min);
+  const novas=(S.ml.pedidos||[]).filter(p=>!(e.processados||[]).includes(p.id));
+  let o=`<div class="grid">
+   <div class="card ${m.length?'urg':''}"><div class="num">${m.length}</div>clientes esperando resposta</div>
+   <div class="card"><div class="num">${ent.length}</div>entregas a despachar</div>
+   <div class="card ${(S.ml.cancelados||[]).length?'aten':''}"><div class="num">${(S.ml.cancelados||[]).length}</div>cancelamentos</div>
+   <div class="card"><div class="num">${(S.ml.devolucoes||[]).length}</div>devoluções</div></div>
+   <p class="mut">Última atualização do robô: ${S.ml.atualizado?new Date(S.ml.atualizado).toLocaleString('pt-BR'):'—'}</p>`;
+  if(m.length)o+='<h2>⏰ Responder em até 1 hora</h2>'+m.map(x=>{const r=minRest(x);return`<div class="card ${r<20?'urg':'aten'}"><h3>${h(x.cliente)} — ${h(x.item)}</h3>${r>0?`Restam <b>${r} min</b>`:`<b style="color:var(--bad)">Prazo estourado há ${-r} min</b>`}</div>`}).join('');
+  if(novas.length)o+='<h2>🆕 Vendas novas (baixar do estoque)</h2>'+novas.map(p=>`<div class="card"><h3>${h(p.titulo)} × ${p.qtd}</h3><button class="b" onclick="baixar('${p.id}')">Registrar consumo</button></div>`).join('');
+  if(baixo.length)o+='<h2>🔥 Vendendo bastante — repor!</h2>'+baixo.map(p=>`<div class="card aten"><h3>${h(p.nome)}</h3>Só resta ${p.qtd} peça(s).</div>`).join('');
+  if(mbaixo.length)o+='<h2>🧵 Material acabando</h2>'+mbaixo.map(x=>`<div class="card aten">${h(x.nome)}: ${x.qtd} ${x.un}</div>`).join('');
+  return o;
+}
+function entregas(){
+  const ent=(S.ml.entregas||[]).slice().sort((a,b)=>new Date(a.limite)-new Date(b.limite));
+  return '<h2>📦 Despachar</h2>'+(ent.map(x=>`<div class="card ${new Date(x.limite)-Date.now()<3.6e6*3?'urg':''}"><h3>${h(x.item)} × ${x.qtd}</h3>${fmt(x.limite)}<br>📍 ${h(x.unidade)}<br><span class="mut">Pedido ${h(x.pedido)} · ${h(x.cliente)}</span></div>`).join('')||'<p class="mut">Nada pendente.</p>')
+  +'<h2>❌ Cancelados</h2>'+((S.ml.cancelados||[]).map(x=>`<div class="card aten"><h3>${h(x.item)}</h3>Motivo: ${h(x.motivo)}<br><span class="mut">Pedido ${h(x.pedido)} · ${new Date(x.data).toLocaleDateString('pt-BR')}</span></div>`).join('')||'<p class="mut">Nenhum.</p>')
+  +'<h2>↩️ Devoluções</h2>'+((S.ml.devolucoes||[]).map(x=>`<div class="card aten"><h3>${h(x.item)}</h3>${h(x.status)} — ${h(x.motivo)}</div>`).join('')||'<p class="mut">Nenhuma.</p>');
+}
+function estoque(){
+  const e=S.estoque,lucro=e.historico.reduce((s,v)=>s+v.lucro,0);
+  return `<div class="card"><div class="num">${R(lucro)}</div>lucro acumulado (já descontando materiais)</div>
+  <h2>Produtos no Mercado Livre</h2>`+e.produtos.map(p=>`<div class="card"><div class="row"><h3 style="flex:1">${h(p.nome)}</h3>${p.qtd<=1?'<span class="tag w">repor!</span>':''}</div>
+   <div class="row">Estoque <input type="number" value="${p.qtd}" style="width:80px" onchange="upP('${p.id}','qtd',+this.value)">
+   Preço <input type="number" step="0.01" value="${p.preco}" style="width:90px" onchange="upP('${p.id}','preco',+this.value)">
+   ID ML <input value="${h(p.mlId||'')}" placeholder="MLB..." style="width:130px" onchange="upP('${p.id}','mlId',this.value)"></div>
+   <div class="mut">Material gasto por peça:</div><div class="row">${e.materiais.filter(x=>x.modo=='peca').map(x=>`${h(x.nome)}: <input type="number" value="${p.receita[x.id]||0}" style="width:70px" onchange="upR('${p.id}','${x.id}',+this.value)"> ${x.un}`).join('<br>')}</div>
+   <button class="b g" onclick="vender('${p.id}')">Registrar venda manual</button> <button class="b r" onclick="delP('${p.id}')">Excluir</button></div>`).join('')
+  +`<div class="card"><div class="row"><input id="np" placeholder="Nome do produto"><button class="b" onclick="addP()">+ Produto</button></div></div>
+  <h2>Histórico de vendas</h2><table>${e.historico.slice(-15).reverse().map(v=>`<tr><td>${new Date(v.data).toLocaleDateString('pt-BR')}</td><td>${h(v.nome)} ×${v.qtd} (${v.caixas} cx)</td><td>custo ${R(v.custo)}</td><td><b>${R(v.lucro)}</b></td></tr>`).join('')}</table>`;
+}
+function materiais(){
+  return '<h2>Materiais</h2><div class="card"><table><tr><th>Item</th><th>Qtd</th><th>R$/un</th><th>Mín.</th></tr>'+S.estoque.materiais.map(x=>`<tr><td>${h(x.nome)}<br><span class="mut">${x.modo=='caixa'?'usa '+x.cx+' '+x.un+' por caixa':'por peça'}</span></td>
+   <td><input type="number" value="${x.qtd}" style="width:75px" onchange="upM('${x.id}','qtd',+this.value)"> ${x.un}</td>
+   <td><input type="number" step="0.01" value="${x.custo}" style="width:65px" onchange="upM('${x.id}','custo',+this.value)"></td>
+   <td><input type="number" value="${x.min}" style="width:55px" onchange="upM('${x.id}','min',+this.value)"></td></tr>`).join('')+'</table></div>'+
+  `<div class="card"><h3>Novo material</h3><div class="row"><input id="mn" placeholder="Nome (ex: Tinta Acrilex azul 50g)" style="flex:1">
+   <select id="mu"><option>g</option><option>un</option><option>m</option><option>ml</option></select>
+   <select id="mm"><option value="peca">gasto por peça</option><option value="caixa">gasto por caixa</option></select>
+   <input id="mc" type="number" step="0.01" placeholder="Qtd gasta por caixa" style="width:130px"><button class="b" onclick="addM()">Adicionar</button></div></div>`;
+}
+function lembretes(){
+  return '<h2>Passo a passo (fabricação → envio)</h2>'+S.lembretes.map(l=>`<div class="card"><div class="row"><input value="${h(l.titulo)}" style="flex:1;font-weight:800" onchange="upL('${l.id}',x=>x.titulo=this.value)"><button class="b r" onclick="delLemb('${l.id}')">🗑</button></div>
+  ${l.passos.map((p,i)=>`<div class="passo"><b>Passo ${i+1}</b><textarea onchange="upL('${l.id}',x=>x.passos[${i}].t=this.value)">${h(p.t)}</textarea>
+   <div>${p.imgs.map((im,j)=>`<img src="${im}" onclick="if(confirm('Remover foto?'))upL('${l.id}',x=>x.passos[${i}].imgs.splice(${j},1))">`).join('')}</div>
+   <div class="row"><label class="b g" style="padding:6px 10px;border-radius:8px;border:1px solid var(--line)">📷 Foto<input type="file" accept="image/*" hidden onchange="foto('${l.id}',${i},this.files[0])"></label>
+   <button class="b g" onclick="upL('${l.id}',x=>x.passos.splice(${i},1))">Remover passo</button></div></div>`).join('')}
+  <button class="b" onclick="upL('${l.id}',x=>x.passos.push({t:'',imgs:[]}))">+ Passo ${l.passos.length+1}</button></div>`).join('')
+  +`<button class="b" onclick="saveLemb({id:uid(),titulo:'Nova lista',passos:[{t:'',imgs:[]}]})">+ Nova lista</button>`;
+}
+
+/* ---------- Ações ---------- */
+const P=id=>S.estoque.produtos.find(p=>p.id==id), M=id=>S.estoque.materiais.find(m=>m.id==id);
+const upP=(id,k,v)=>{P(id)[k]=v;saveEstoque()}, upR=(id,m,v)=>{P(id).receita[m]=v;saveEstoque()}, upM=(id,k,v)=>{M(id)[k]=v;saveEstoque()};
+const delP=id=>{if(confirm('Excluir produto?')){S.estoque.produtos=S.estoque.produtos.filter(p=>p.id!=id);saveEstoque()}};
+function addP(){const n=$('#np').value.trim();if(!n)return;S.estoque.produtos.push({id:uid(),nome:n,mlId:'',qtd:0,preco:0,receita:{}});saveEstoque()}
+function addM(){const n=$('#mn').value.trim();if(!n)return;S.estoque.materiais.push({id:uid(),nome:n,un:$('#mu').value,qtd:0,custo:0,min:0,modo:$('#mm').value,cx:+$('#mc').value||1});saveEstoque()}
+function upL(id,fn){const l=S.lembretes.find(x=>x.id==id);fn(l);saveLemb(l)}
+function foto(id,i,f){ // reduz a foto (800px) e guarda dentro do próprio documento — grátis e permanente
+  if(!f)return;const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const k=Math.min(1,800/im.width),c=document.createElement('canvas');
+   c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);upL(id,x=>x.passos[i].imgs.push(c.toDataURL('image/jpeg',.6)))};im.src=r.result};r.readAsDataURL(f)}
+function consumir(p,qtd,caixas){ // desconta materiais e calcula custo
+  let custo=0;
+  S.estoque.materiais.forEach(m=>{const g=m.modo=='peca'?(p.receita[m.id]||0)*qtd:(m.cx||0)*caixas;m.qtd=Math.max(0,+(m.qtd-g).toFixed(2));custo+=g*m.custo});
+  p.qtd=Math.max(0,p.qtd-qtd);
+  S.estoque.historico.push({data:new Date().toISOString(),nome:p.nome,qtd,caixas,custo,lucro:p.preco*qtd-custo});
+}
+function vender(id){const p=P(id),q=+prompt('Quantas peças vendeu?','1');if(!q)return;const c=+prompt('Quantas CAIXAS usou?','1');consumir(p,q,c);saveEstoque()}
+function baixar(pedId){ // venda vinda do robô: pergunta as caixas
+  const o=S.ml.pedidos.find(x=>x.id==pedId),p=S.estoque.produtos.find(x=>x.mlId==o.itemId);
+  if(!p)return alert('Cadastre o ID ML ('+o.itemId+') no produto correspondente na aba Estoque.');
+  const c=+prompt('Quantas CAIXAS você usou nesse pedido?','1');if(isNaN(c))return;
+  consumir(p,o.qtd,c);S.estoque.processados.push(pedId);saveEstoque()}
+
+function render(){
+  $('#nav').innerHTML=ABAS.map(([k,t])=>`<button class="${k==aba?'on':''}" onclick="aba='${k}';render()">${t}</button>`).join('');
+  if(!db&&FIREBASE_CONFIG)return;
+  $('#app').innerHTML={painel,entregas,estoque,materiais,lembretes}[aba]();
+}
+start();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>

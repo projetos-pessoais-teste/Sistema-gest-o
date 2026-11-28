@@ -1,0 +1,13 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Troque pelos e-mails Google das pessoas autorizadas:
+    function liberado() {
+      return request.auth != null &&
+        request.auth.token.email in ['seuemail@gmail.com', 'socio@gmail.com'];
+    }
+    match /dados/{doc}      { allow read, write: if liberado(); }
+    match /lembretes/{doc}  { allow read, write: if liberado(); }
+    match /segredos/{doc}   { allow read, write: if false; }  // só o robô (admin) acessa
+  }
+}
